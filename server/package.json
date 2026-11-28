@@ -5,15 +5,19 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
+    "test": "npm --prefix ../client run build && node --test",
+    "test:seo": "npm --prefix ../client run build && node --test test/seo.test.js",
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "seed": "node src/seed.js",
-    "seed:demo": "node src/seed.js --demo"
+    "seed:demo": "node src/seed.js --demo",
+    "migrate:content": "node src/migrate-content.js"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
+    "@google-cloud/storage": "7.22.0",
     "bcryptjs": "^3.0.3",
     "compression": "^1.8.2",
     "cors": "^2.8.6",
@@ -23,7 +27,6 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^8.24.4",
-    "multer": "^2.4.0",
     "zod": "^3.25.76"
   }
 }

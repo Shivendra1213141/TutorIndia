@@ -2,12 +2,29 @@ import { Router } from 'express';
 import fs from 'node:fs';
 import { z } from 'zod';
 import { User, Tutor, Payment, Requirement, Application, Demo, Review } from '../models/index.js';
+import { whatsappGroupUrl } from '../../../shared/contact.js';
 import { requireAuth } from '../middleware/auth.js';
-import { privatePath } from '../middleware/upload.js';
+import { listContentSections, getContentSection, patchContentSection } from '../services/content.js';
+import { privatePath } from '../utils/storage-paths.js';
+import { gcsHelper } from '../helpers/GcsHelper.js';
+import { versionFilter } from '../services/uploads.js';
+import { tutorStatusExpression } from '../utils/helpers.js';
 import { ah, parse, HttpError, getSettings, recomputeStatus, escapeRegex, publicTutor, refreshRating } from '../utils/helpers.js';
 
 const r = Router();
 r.use(requireAuth('admin'));
+
+r.get('/content', ah(async (_req, res) => {
+  res.set('Cache-Control', 'no-store').json({ sections: await listContentSections() });
+}));
+r.get('/content/:key', ah(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ section: await getContentSection(req.params.key) });
+}));
+r.patch('/content/:key', ah(async (req, res) => {
+  const section = await patchContentSection(req.params.key, req.body, req.user._id);
+  res.set('Cache-Control', 'no-store').json({ section });
+}));
+r.put('/content', (_req, res) => res.status(410).json({ error: 'Whole-site content replacement is retired. PATCH /api/admin/content/:key with section operations.' }));
 
 const oid = (id) => {
   if (!/^[a-f\d]{24}$/i.test(id)) throw new HttpError(404, 'Not found.');
@@ -58,6 +75,8 @@ r.patch(
     p.note = note;
     p.reviewedBy = req.user._id;
     p.reviewedAt = new Date();
+    p.pendingTutor = undefined;
+    if (action === 'reject') p.submissionKey = undefined;
     await p.save();
     const t = await Tutor.findById(p.tutor);
     if (t) {
@@ -97,6 +116,7 @@ r.get(
         feeSubmitted: t.feeSubmitted,
         aadhaarStatus: t.aadhaarStatus,
         aadhaarLast4: t.aadhaarLast4,
+        aadhaarVersion: t.aadhaarVersion || 0,
         aadhaarNote: t.aadhaarNote,
         hasAadhaarFile: Boolean(t.aadhaarFile),
         createdAt: t.createdAt,
@@ -108,16 +128,18 @@ r.get(
 r.patch(
   '/tutors/:id/aadhaar',
   ah(async (req, res) => {
-    const { action, note } = parse(z.object({ action: z.enum(['verify', 'reject']), note: z.string().max(300).default('') }), req.body);
+    const { action, note, version } = parse(z.object({ version: z.number().int().min(0).default(0), action: z.enum(['verify', 'reject']), note: z.string().max(300).default('') }), req.body);
     const t = await Tutor.findById(oid(req.params.id));
     if (!t) throw new HttpError(404, 'Tutor not found.');
     if (!t.aadhaarFile) throw new HttpError(400, 'This tutor has not uploaded Aadhaar yet.');
     if (action === 'reject' && !note) throw new HttpError(400, 'Add a reason so the tutor knows what to fix.');
-    t.aadhaarStatus = action === 'verify' ? 'verified' : 'rejected';
-    t.aadhaarNote = note;
-    recomputeStatus(t);
-    await t.save();
-    res.json({ aadhaarStatus: t.aadhaarStatus, status: t.status });
+    if ((t.aadhaarVersion || 0) !== version) throw new HttpError(409, 'The identity document changed. Reload and review the current document.');
+    const updated = await Tutor.findOneAndUpdate({ _id: t._id, aadhaarFile: t.aadhaarFile, ...versionFilter('aadhaarVersion', version) }, [
+      { $set: { aadhaarStatus: action === 'verify' ? 'verified' : 'rejected', aadhaarNote: note } },
+      { $set: { status: tutorStatusExpression() } },
+    ], { new: true });
+    if (!updated) throw new HttpError(409, 'The identity document changed. Reload before reviewing.');
+    res.json({ aadhaarStatus: updated.aadhaarStatus, status: updated.status });
   })
 );
 
@@ -142,8 +164,24 @@ r.get(
   '/files/:kind/:id',
   ah(async (req, res) => {
     let name;
-    if (req.params.kind === 'aadhaar') name = (await Tutor.findById(oid(req.params.id)))?.aadhaarFile;
-    else if (req.params.kind === 'payment') name = (await Payment.findById(oid(req.params.id)))?.screenshot;
+    if (req.params.kind === 'aadhaar') {
+      const tutor = await Tutor.findById(oid(req.params.id));
+      if (tutor?.aadhaarGcs) {
+        const url = await gcsHelper.getReadUrl(tutor.aadhaarGcs, { name: 'aadhaar-document' });
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.redirect(302, url);
+      }
+      name = tutor?.aadhaarFile;
+    }
+    else if (req.params.kind === 'payment') {
+      const payment = await Payment.findById(oid(req.params.id));
+      if (payment?.screenshotGcs) {
+        const url = await gcsHelper.getReadUrl(payment.screenshotGcs, { name: 'payment-proof' });
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.redirect(302, url);
+      }
+      name = payment?.screenshot;
+    }
     if (!name) throw new HttpError(404, 'File not found.');
     const p = privatePath(name);
     if (!fs.existsSync(p)) throw new HttpError(404, 'File is missing from storage.');
@@ -226,8 +264,9 @@ r.put(
         registrationFee: z.coerce.number().int().min(0).max(100000),
         upiId: z.string().trim().regex(/^[\w.\-]{2,}@[a-zA-Z]{2,}$/, 'enter a valid UPI ID like name@okicici'),
         upiName: z.string().trim().max(60).default(''),
-        supportPhone: z.string().trim().max(20).default(''),
+        supportPhone: z.union([z.string().trim().regex(/^(?:\+?91[ -]?)?[6-9]\d{9}$/, 'enter a 10-digit Indian mobile number, optionally with +91'), z.literal('')]).default(''),
         supportEmail: z.union([z.string().trim().email(), z.literal('')]).default(''),
+        whatsappGroupUrl: z.string().trim().refine((value) => !value || Boolean(whatsappGroupUrl(value)), 'use an HTTPS WhatsApp group invite link').default(''),
       }),
       req.body
     );

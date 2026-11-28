@@ -18,14 +18,13 @@ export const tokenStore = {
   },
 };
 
-/** fetch wrapper: JSON or FormData body, bearer token, readable errors. */
-export async function api(path, { method = 'GET', body, form } = {}) {
+/** JSON API requests only. File bytes are uploaded separately using lib/uploads.js. */
+export async function api(path, { method = 'GET', body } = {}) {
   const headers = {};
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
   let payload;
-  if (form) payload = form;
-  else if (body !== undefined) {
+  if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }

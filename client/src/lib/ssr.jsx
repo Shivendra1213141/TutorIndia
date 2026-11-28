@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
-import { BRAND, imageRemote } from './site.js';
+import { catalogView } from '../../../shared/catalog.js';
+import { useSiteContent } from './content.jsx';
 
 /**
  * Server-side rendering support.
@@ -24,29 +25,33 @@ export function usePrefetched(key) {
   return data[key];
 }
 
-export const useSiteUrl = () => useContext(SiteContext).url;
+export const useSiteUrl = () => useContext(SiteContext).url.replace(/\/+$/, '');
+
+export const absoluteUrl = (path, siteUrl) => new URL(path, siteUrl || 'http://localhost').href;
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 /** Builds the <head> tags for a page. Used by the server (string) and the browser (on navigation). */
-export function headTags(seo, siteUrl) {
-  const title = seo.title ? `${seo.title} | ${BRAND}` : `${BRAND} · Home Tuition & Verified Home Tutors`;
-  const url = siteUrl + (seo.path || '/');
-  const image = seo.image || imageRemote('hero', 1200);
+export function headTags(seo, siteUrl, content) {
+  const { BRAND, imageRemote } = catalogView(content);
+  const title = seo.title ? `${seo.title} | ${BRAND}` : `${BRAND} · ${content.seo.title}`;
+  const url = absoluteUrl(seo.path || '/', siteUrl);
+  const image = absoluteUrl(seo.image || imageRemote('hero', 1200), siteUrl);
+  const description = seo.description || content.seo.description;
   const tags = [
-    `<meta name="description" content="${esc(seo.description)}">`,
+    `<meta name="description" content="${esc(description)}">`,
     `<link rel="canonical" href="${esc(url)}">`,
-    `<meta name="robots" content="${seo.noindex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large'}">`,
+    `<meta name="robots" content="${seo.noindex ? 'noindex, follow' : 'index, follow, max-image-preview:large'}">`,
     `<meta property="og:type" content="${seo.ogType || 'website'}">`,
     `<meta property="og:site_name" content="${esc(BRAND)}">`,
-    `<meta property="og:locale" content="en_IN">`,
+    `<meta property="og:locale" content="${esc(content.seo.locale)}">`,
     `<meta property="og:title" content="${esc(title)}">`,
-    `<meta property="og:description" content="${esc(seo.description)}">`,
+    `<meta property="og:description" content="${esc(description)}">`,
     `<meta property="og:url" content="${esc(url)}">`,
     `<meta property="og:image" content="${esc(image)}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${esc(title)}">`,
-    `<meta name="twitter:description" content="${esc(seo.description)}">`,
+    `<meta name="twitter:description" content="${esc(description)}">`,
     `<meta name="twitter:image" content="${esc(image)}">`,
   ];
   if (seo.jsonLd) {
@@ -63,6 +68,7 @@ export function headTags(seo, siteUrl) {
  * jsonLd: schema.org object(s) · noindex: hide from search engines
  */
 export function Seo(props) {
+  const { content } = useSiteContent();
   const ctx = useContext(SeoContext);
   const siteUrl = useSiteUrl();
   const loc = useLocation();
@@ -71,11 +77,11 @@ export function Seo(props) {
 
   const key = JSON.stringify(seo);
   useEffect(() => {
-    const { title, tags } = headTags(seo, siteUrl || window.location.origin);
+    const { title, tags } = headTags(seo, siteUrl || window.location.origin, content);
     document.title = title;
     document.head.querySelectorAll('[data-seo]').forEach((el) => el.remove());
     document.head.insertAdjacentHTML('beforeend', tags.join(''));
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, siteUrl, content]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 

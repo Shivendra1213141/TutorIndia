@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { Demo, Tutor, Review } from '../models/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ah, parse, HttpError, publicTutor, refreshRating } from '../utils/helpers.js';
-import { CLASSES } from '../constants.js';
+import { getCatalog } from '../services/content.js';
+import { liveTutorFilter } from '../utils/visibility.js';
 
 const r = Router();
 const oid = (id) => {
@@ -19,14 +20,14 @@ r.post(
     const body = parse(
       z.object({
         tutorId: z.string(),
-        studentClass: z.enum(CLASSES),
+        studentClass: z.enum((await getCatalog()).CLASSES),
         subject: z.string().trim().min(1).max(60),
         preferredTime: z.string().trim().max(120).default(''),
         message: z.string().max(600).default(''),
       }),
       req.body
     );
-    const t = await Tutor.findOne({ _id: oid(body.tutorId), status: 'active' });
+    const t = await Tutor.findOne({ ...await liveTutorFilter(), _id: oid(body.tutorId) });
     if (!t) throw new HttpError(404, 'Tutor not found.');
     const dup = await Demo.exists({ parent: req.user._id, tutor: t._id, status: { $in: ['requested', 'accepted'] } });
     if (dup) throw new HttpError(409, 'You already have an active demo request with this tutor.');
