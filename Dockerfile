@@ -7,6 +7,7 @@ WORKDIR /app/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+COPY shared/ /app/shared/
 # VITE_* values are baked into the bundle at build time. Leave empty when the API
 # is served from the same domain (the default for this setup).
 ARG VITE_API_URL=""
@@ -29,9 +30,10 @@ WORKDIR /app
 COPY --from=server-deps /app/server/node_modules ./server/node_modules
 COPY server/package.json ./server/
 COPY server/src ./server/src
-# Built frontend (served by Express) + site data used for sitemap.xml
+COPY server/data ./server/data
+# Built frontend (served by Express) + shared catalogue used by the API and sitemap.
 COPY --from=client-build /app/client/dist ./client/dist
-COPY client/src/lib/site.js ./client/src/lib/site.js
+COPY shared/ ./shared/
 
 RUN mkdir -p server/uploads/public server/uploads/private \
  && chown -R node:node /app

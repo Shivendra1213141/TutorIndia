@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { IMAGES, imageRemote } from '../src/lib/site.js';
+const { content: { images: IMAGES } } = JSON.parse(fs.readFileSync(new URL('../../server/data/site-content.json', import.meta.url), 'utf8'));
+const imageRemote = (name) => IMAGES[name].fallback || IMAGES[name].src;
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/images');
 fs.mkdirSync(dir, { recursive: true });
@@ -24,6 +25,6 @@ for (const name of Object.keys(IMAGES)) {
     fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
     console.log(`saved ${name}.jpg`);
   } catch (e) {
-    console.log(`FAIL  ${name}: ${e.message}. Replace the id in src/lib/site.js or add your own public/images/${name}.jpg`);
+    console.log(`FAIL  ${name}: ${e.message}. Update the image URL in Admin Content or the migration JSON or add your own public/images/${name}.jpg`);
   }
 }

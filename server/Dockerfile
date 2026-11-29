@@ -1,16 +1,18 @@
 # TutorSetu API server only (frontend is deployed separately).
-# Build from the server folder:  docker build -t tutorsetu-api ./server
+# Build from the repo root: docker build -f server/Dockerfile -t tutorsetu-api .
 
 FROM node:20-alpine
 ENV NODE_ENV=production \
     PORT=8080 \
     UPLOAD_DIR=uploads
-WORKDIR /app
+WORKDIR /app/server
 
-COPY package.json package-lock.json ./
+COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY src ./src
+COPY server/src ./src
+COPY server/data ./data
+COPY shared /app/shared
 RUN mkdir -p uploads/public uploads/private && chown -R node:node /app
 USER node
 

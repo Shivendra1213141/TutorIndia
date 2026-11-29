@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { User, Tutor } from '../models/index.js';
 import { signToken, requireAuth } from '../middleware/auth.js';
 import { ah, parse, HttpError } from '../utils/helpers.js';
-import { LEVELS, BOARDS, MODES } from '../constants.js';
+import { MODES } from '../constants.js';
+import { getCatalog } from '../services/content.js';
 
 const r = Router();
 
@@ -37,27 +38,27 @@ r.post(
   })
 );
 
-export const tutorProfileSchema = z.object({
+export const tutorProfileSchema = ({ LEVELS, BOARDS, CITY_NAMES, SUBJECTS, content }) => z.object({
   gender: z.enum(['male', 'female', 'other', '']).default(''),
   qualification: z.string().trim().min(2).max(160),
   experienceYears: z.coerce.number().min(0).max(60).default(0),
   about: z.string().max(1500).default(''),
-  subjects: z.array(z.string()).min(1, 'pick at least one subject'),
+  subjects: z.array(z.enum(SUBJECTS)).min(1, 'pick at least one subject'),
   levels: z.array(z.enum(LEVELS)).min(1, 'pick at least one class group'),
   boards: z.array(z.enum(BOARDS)).min(1, 'pick at least one board'),
-  city: z.string().trim().min(2).max(60),
+  city: z.enum(CITY_NAMES),
   area: z.string().trim().max(80).default(''),
   pincode: z.string().regex(/^\d{6}$/, 'must be 6 digits'),
   servicePincodes: z.array(z.string().regex(/^\d{6}$/)).max(20).default([]),
-  mode: z.enum(MODES).default('home'),
-  feeMin: z.coerce.number().min(0).max(100000).default(0),
+  mode: z.enum(MODES).default(content.defaults.mode),
+  feeMin: z.coerce.number().min(0).max(100000).default(content.defaults.tutorFee),
 });
 
 r.post(
   '/register-tutor',
   ah(async (req, res) => {
     const acct = parse(z.object(base), req.body);
-    const profile = parse(tutorProfileSchema, req.body);
+    const profile = parse(tutorProfileSchema(await getCatalog()), req.body);
     const user = await createUser(acct, 'tutor');
     try {
       await Tutor.create({ ...profile, user: user._id });

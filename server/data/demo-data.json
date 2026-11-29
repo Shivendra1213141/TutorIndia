@@ -1,0 +1,284 @@
+{
+  "tutors": [
+    [
+      "Rajesh Tiwari",
+      "male",
+      "M.Sc. Physics",
+      9,
+      [
+        "senior",
+        "comp"
+      ],
+      [
+        "PSEB",
+        "CBSE",
+        "JEE"
+      ],
+      [
+        "Physics",
+        "Mathematics"
+      ],
+      "Chandigarh",
+      "Sector 20",
+      "160020",
+      4500,
+      4.9,
+      61
+    ],
+    [
+      "Priya Srivastava",
+      "female",
+      "B.Ed.",
+      6,
+      [
+        "found"
+      ],
+      [
+        "CBSE",
+        "ICSE",
+        "PSEB"
+      ],
+      [
+        "All subjects",
+        "English"
+      ],
+      "Chandigarh",
+      "Sector 35",
+      "160022",
+      2200,
+      4.8,
+      44
+    ],
+    [
+      "Ankit Gupta",
+      "male",
+      "B.Tech, IIT (BHU)",
+      4,
+      [
+        "comp"
+      ],
+      [
+        "JEE",
+        "CBSE"
+      ],
+      [
+        "Mathematics",
+        "Physics"
+      ],
+      "Mohali",
+      "Phase 7",
+      "160062",
+      7000,
+      4.9,
+      38
+    ],
+    [
+      "Neha Saxena",
+      "female",
+      "M.Sc. Zoology",
+      7,
+      [
+        "senior",
+        "comp"
+      ],
+      [
+        "CBSE",
+        "PSEB",
+        "NEET"
+      ],
+      [
+        "Biology",
+        "Chemistry"
+      ],
+      "Panchkula",
+      "Sector 20",
+      "134117",
+      5000,
+      4.7,
+      52
+    ],
+    [
+      "Imran Khan",
+      "male",
+      "M.Com",
+      8,
+      [
+        "senior"
+      ],
+      [
+        "PSEB",
+        "CBSE",
+        "ICSE"
+      ],
+      [
+        "Accountancy",
+        "Economics"
+      ],
+      "Panchkula",
+      "Sector 21",
+      "134112",
+      3500,
+      4.6,
+      29
+    ],
+    [
+      "Kavita Pandey",
+      "female",
+      "B.Sc., B.Ed.",
+      5,
+      [
+        "middle"
+      ],
+      [
+        "ICSE",
+        "CBSE"
+      ],
+      [
+        "Mathematics",
+        "Science",
+        "English"
+      ],
+      "Mohali",
+      "Phase 3B2",
+      "160059",
+      2800,
+      4.8,
+      33
+    ],
+    [
+      "Vivek Chaurasia",
+      "male",
+      "B.Sc. Maths",
+      3,
+      [
+        "middle",
+        "senior"
+      ],
+      [
+        "PSEB"
+      ],
+      [
+        "Mathematics",
+        "Science"
+      ],
+      "Mohali",
+      "Aerocity",
+      "140306",
+      2000,
+      4.5,
+      17
+    ],
+    [
+      "Shalini Verma",
+      "female",
+      "M.A. English",
+      10,
+      [
+        "middle",
+        "senior"
+      ],
+      [
+        "ICSE",
+        "CBSE"
+      ],
+      [
+        "English"
+      ],
+      "Chandigarh",
+      "Sector 17",
+      "160017",
+      3200,
+      4.9,
+      70
+    ]
+  ],
+  "requirements": [
+    [
+      "Class 12",
+      "PSEB",
+      [
+        "Physics"
+      ],
+      "Chandigarh",
+      "Sector 20",
+      "160020",
+      4000,
+      "home",
+      5
+    ],
+    [
+      "Class 3",
+      "CBSE",
+      [
+        "All subjects"
+      ],
+      "Panchkula",
+      "Sector 20",
+      "134117",
+      2000,
+      "home",
+      6
+    ],
+    [
+      "JEE dropper",
+      "JEE",
+      [
+        "Mathematics"
+      ],
+      "Mohali",
+      "Phase 7",
+      "160062",
+      7500,
+      "both",
+      4
+    ],
+    [
+      "Class 8",
+      "ICSE",
+      [
+        "Mathematics",
+        "Science"
+      ],
+      "Mohali",
+      "Phase 3B2",
+      "160059",
+      2800,
+      "home",
+      3
+    ],
+    [
+      "Class 11",
+      "CBSE",
+      [
+        "Accountancy"
+      ],
+      "Panchkula",
+      "Sector 21",
+      "134112",
+      3000,
+      "online",
+      3
+    ],
+    [
+      "NEET dropper",
+      "NEET",
+      [
+        "Biology"
+      ],
+      "Chandigarh",
+      "Sector 35",
+      "160022",
+      5500,
+      "home",
+      5
+    ]
+  ],
+  "account": {
+    "password": "Sample@123",
+    "domain": "sample.tutorsetu.in",
+    "parentName": "Sample Parent",
+    "parentPhone": "9876500000",
+    "mode": "home",
+    "aboutTemplate": "{years} years of teaching {subjects} to {boards} students in {city}."
+  }
+}

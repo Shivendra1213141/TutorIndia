@@ -1,8 +1,16 @@
 import mongoose from 'mongoose';
-import { LEVELS, BOARDS, MODES } from '../constants.js';
+import { MODES } from '../constants.js';
 
 const { Schema, model, Types } = mongoose;
 const ref = (name, required = true) => ({ type: Types.ObjectId, ref: name, required });
+const gcsReferenceSchema = new Schema({
+  bucket: { type: String, required: true },
+  object: { type: String, required: true },
+  generation: { type: String, required: true },
+  contentType: { type: String, required: true },
+  size: { type: Number, required: true },
+  md5Hash: { type: String, required: true },
+}, { _id: false });
 
 /* ---------- User ---------- */
 const userSchema = new Schema(
@@ -30,18 +38,22 @@ const tutorSchema = new Schema(
     experienceYears: { type: Number, default: 0, min: 0, max: 60 },
     about: { type: String, default: '', maxlength: 1500 },
     subjects: [{ type: String }],
-    levels: [{ type: String, enum: LEVELS }],
-    boards: [{ type: String, enum: BOARDS }],
+    levels: [{ type: String }],
+    boards: [{ type: String }],
     city: { type: String, required: true, trim: true },
     area: { type: String, default: '', trim: true },
     pincode: { type: String, required: true, match: /^\d{6}$/ },
     servicePincodes: [{ type: String, match: /^\d{6}$/ }],
-    mode: { type: String, enum: MODES, default: 'home' },
+    mode: { type: String, enum: MODES },
     feeMin: { type: Number, default: 0, min: 0 },
     photo: { type: String, default: '' }, // public file name
+    photoGcs: { type: gcsReferenceSchema, default: undefined },
+    photoVersion: { type: Number, default: 0 },
 
     aadhaarLast4: { type: String, default: '' }, // full Aadhaar number is never stored
     aadhaarFile: { type: String, default: '' }, // private file name
+    aadhaarGcs: { type: gcsReferenceSchema, default: undefined },
+    aadhaarVersion: { type: Number, default: 0 },
     aadhaarStatus: { type: String, enum: ['not_submitted', 'pending', 'verified', 'rejected'], default: 'not_submitted' },
     aadhaarNote: { type: String, default: '' },
 
@@ -72,7 +84,13 @@ const paymentSchema = new Schema(
     amount: { type: Number, required: true },
     upiRef: { type: String, required: true, trim: true }, // UTR / transaction id
     payerUpi: { type: String, default: '', trim: true },
-    screenshot: { type: String, required: true }, // private file name
+    screenshot: { type: String, required: true }, // legacy private filename or gs:// reference
+    screenshotGcs: {
+      type: gcsReferenceSchema,
+      default: undefined,
+    },
+    pendingTutor: { type: String },
+    submissionKey: { type: String },
     status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending' },
     note: { type: String, default: '' },
     reviewedBy: ref('User', false),
@@ -80,25 +98,48 @@ const paymentSchema = new Schema(
   },
   { timestamps: true }
 );
+// Sparse keys protect concurrent submissions without changing legacy payment records.
+paymentSchema.index({ pendingTutor: 1 }, { unique: true, sparse: true });
+paymentSchema.index({ submissionKey: 1 }, { unique: true, sparse: true });
 export const Payment = model('Payment', paymentSchema);
+
+const uploadSchema = new Schema({
+  purpose: { type: String, enum: ['profile-photo', 'aadhaar', 'payment-proof'], required: true, default: 'payment-proof' },
+  tutor: ref('Tutor'),
+  user: ref('User'),
+  bucket: { type: String, required: true },
+  object: { type: String, required: true },
+  contentType: { type: String, required: true },
+  size: { type: Number, required: true, min: 1 },
+  amount: { type: Number, min: 0 },
+  targetVersion: { type: Number, min: 0 },
+  reference: { type: gcsReferenceSchema, default: undefined },
+  confirmation: { type: Schema.Types.Mixed },
+  expiresAt: { type: Date, required: true, index: true },
+  confirmedAt: Date,
+}, { timestamps: true });
+// Retain the existing collection and upload IDs; all purposes now use this generic model.
+export const Upload = model('Upload', uploadSchema, 'paymentuploads');
+export const PaymentUpload = Upload; // compatibility with existing server integrations
 
 /* ---------- Requirement posted by parent ---------- */
 const requirementSchema = new Schema(
   {
     parent: ref('User'),
     studentClass: { type: String, required: true },
-    level: { type: String, enum: LEVELS, required: true },
-    board: { type: String, enum: BOARDS, required: true },
+    level: { type: String, required: true },
+    board: { type: String, required: true },
     subjects: [{ type: String, required: true }],
     city: { type: String, required: true, trim: true },
     area: { type: String, default: '', trim: true },
     pincode: { type: String, required: true, match: /^\d{6}$/ },
     budget: { type: Number, required: true, min: 0 },
-    mode: { type: String, enum: MODES, default: 'home' },
-    daysPerWeek: { type: Number, default: 5, min: 1, max: 7 },
+    mode: { type: String, enum: MODES },
+    daysPerWeek: { type: Number, min: 1, max: 7 },
     preferredGender: { type: String, enum: ['any', 'male', 'female'], default: 'any' },
     notes: { type: String, default: '', maxlength: 1000 },
     status: { type: String, enum: ['open', 'closed'], default: 'open' },
+    isSample: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
@@ -156,7 +197,25 @@ const settingsSchema = new Schema(
     upiName: { type: String, default: '' },
     supportPhone: { type: String, default: '' },
     supportEmail: { type: String, default: '' },
+    whatsappGroupUrl: { type: String, default: '' },
   },
   { timestamps: true }
 );
 export const Settings = model('Settings', settingsSchema);
+
+// Legacy document retained as a migration/rollback source; runtime uses ContentSection.
+const siteContentSchema = new Schema({
+  key: { type: String, required: true, unique: true },
+  revision: { type: Number, required: true, default: 1 },
+  data: { type: Schema.Types.Mixed, required: true },
+  updatedBy: ref('User', false),
+}, { timestamps: true });
+export const SiteContent = model('SiteContent', siteContentSchema);
+
+const contentSectionSchema = new Schema({
+  key: { type: String, required: true, unique: true },
+  value: { type: Schema.Types.Mixed, required: true },
+  revision: { type: Number, required: true, default: 1 },
+  updatedBy: ref('User', false),
+}, { timestamps: true });
+export const ContentSection = model('ContentSection', contentSectionSchema);

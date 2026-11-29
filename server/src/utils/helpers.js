@@ -1,5 +1,4 @@
 import { Settings, Review, Tutor } from '../models/index.js';
-import { config } from '../config.js';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -22,8 +21,8 @@ export function parse(schema, data) {
 }
 
 export async function getSettings() {
-  let s = await Settings.findOne({ key: 'global' });
-  if (!s) s = await Settings.create({ key: 'global', ...config.defaults });
+  const s = await Settings.findOne({ key: 'global' });
+  if (!s) throw new HttpError(503, 'Site settings are missing. Run npm run migrate:content from server/.');
   return s;
 }
 
@@ -35,6 +34,15 @@ export function recomputeStatus(t) {
   else t.status = 'payment_pending';
   return t.status;
 }
+
+// The same state rules for atomic MongoDB updates that must use the latest document.
+export const tutorStatusExpression = () => ({
+  $cond: [{ $eq: ['$status', 'suspended'] }, 'suspended', {
+    $cond: [{ $and: [{ $eq: ['$feePaid', true] }, { $eq: ['$aadhaarStatus', 'verified'] }] }, 'active', {
+      $cond: [{ $or: [{ $eq: ['$feePaid', true] }, { $eq: ['$feeSubmitted', true] }, { $eq: ['$aadhaarStatus', 'pending'] }] }, 'under_review', 'payment_pending'],
+    }],
+  }],
+});
 
 export async function refreshRating(tutorId) {
   const rows = await Review.find({ tutor: tutorId }).select('rating').lean();
@@ -64,7 +72,7 @@ export function publicTutor(t, { withContact = false } = {}) {
     pincode: t.pincode,
     mode: t.mode,
     feeMin: t.feeMin,
-    photo: t.photo ? `/uploads/public/${t.photo}` : '',
+    photo: t.photoGcs ? `/api/tutors/${t._id}/photo?v=${t.photoGcs.generation}` : t.photo ? `/uploads/public/${t.photo}` : '',
     aadhaarVerified: t.aadhaarStatus === 'verified',
     ratingAvg: t.ratingAvg,
     ratingCount: t.ratingCount,

@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { Requirement, Application, Tutor } from '../models/index.js';
 import { requireAuth, optionalAuth, loadTutor } from '../middleware/auth.js';
 import { ah, parse, HttpError, publicTutor, escapeRegex } from '../utils/helpers.js';
-import { BOARDS, CLASSES, MODES, levelForClass } from '../constants.js';
+import { MODES } from '../constants.js';
+import { getCatalog } from '../services/content.js';
+import { liveTutorFilter, applyCityFilter, locationRegex } from '../utils/visibility.js';
 
 const r = Router();
 const oid = (id) => {
@@ -11,16 +13,16 @@ const oid = (id) => {
   return id;
 };
 
-const reqSchema = z.object({
+const reqSchema = ({ CLASSES, BOARDS, CITY_NAMES, SUBJECTS, content }) => z.object({
   studentClass: z.enum(CLASSES),
   board: z.enum(BOARDS),
-  subjects: z.array(z.string().trim().min(1)).min(1, 'pick at least one subject'),
-  city: z.string().trim().min(2).max(60),
+  subjects: z.array(z.enum(SUBJECTS)).min(1, 'pick at least one subject'),
+  city: z.enum(CITY_NAMES),
   area: z.string().trim().max(80).default(''),
   pincode: z.string().regex(/^\d{6}$/, 'must be 6 digits'),
   budget: z.coerce.number().min(0).max(200000),
-  mode: z.enum(MODES).default('home'),
-  daysPerWeek: z.coerce.number().int().min(1).max(7).default(5),
+  mode: z.enum(MODES).default(content.defaults.mode),
+  daysPerWeek: z.coerce.number().int().min(1).max(7).default(content.defaults.daysPerWeek),
   preferredGender: z.enum(['any', 'male', 'female']).default('any'),
   notes: z.string().max(1000).default(''),
 });
@@ -52,12 +54,13 @@ r.post(
   '/',
   requireAuth('parent'),
   ah(async (req, res) => {
-    const data = parse(reqSchema, req.body);
+    const catalog = await getCatalog();
+    const data = parse(reqSchema(catalog), req.body);
     const openCount = await Requirement.countDocuments({ parent: req.user._id, status: 'open' });
     if (openCount >= 10) throw new HttpError(400, 'You can have up to 10 open requirements. Close an old one first.');
-    const doc = await Requirement.create({ ...data, level: levelForClass(data.studentClass), parent: req.user._id });
+    const doc = await Requirement.create({ ...data, level: catalog.levelForClass(data.studentClass), parent: req.user._id });
     const matches = await Tutor.countDocuments({
-      status: 'active',
+      ...await liveTutorFilter(),
       levels: doc.level,
       $or: [{ city: new RegExp('^' + escapeRegex(doc.city) + '$', 'i') }, { pincode: doc.pincode }, { servicePincodes: doc.pincode }],
     });
@@ -107,10 +110,10 @@ r.get(
   '/feed',
   optionalAuth,
   ah(async (req, res) => {
-    const { q, level, board, subject } = req.query;
+    const { q, city, level, board, subject } = req.query;
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = 20;
-    const filter = { status: 'open' };
+    const filter = await applyCityFilter({ status: 'open', city: { $in: (await getCatalog()).CITY_NAMES }, isSample: { $ne: true } }, city);
     if (level) filter.level = level;
     if (board) filter.board = board;
     if (subject) filter.subjects = subject;
@@ -118,7 +121,7 @@ r.get(
       const s = String(q).trim();
       if (/^\d{3,6}$/.test(s)) filter.pincode = new RegExp('^' + s);
       else {
-        const rx = new RegExp(escapeRegex(s), 'i');
+        const rx = locationRegex(s);
         filter.$or = [{ city: rx }, { area: rx }];
       }
     }
@@ -154,10 +157,10 @@ r.post(
   requireAuth('tutor'),
   loadTutor,
   ah(async (req, res) => {
-    if (req.tutor.status !== 'active')
+    if (req.tutor.status !== 'active' || req.tutor.aadhaarStatus !== 'verified' || !req.tutor.feePaid || !(await getCatalog()).CITY_NAMES.includes(req.tutor.city) || req.tutor.isSample)
       throw new HttpError(403, 'Your profile must be approved before you can apply. Finish payment and Aadhaar verification first.');
     const { message } = parse(z.object({ message: z.string().max(600).default('') }), req.body);
-    const x = await Requirement.findOne({ _id: oid(req.params.id), status: 'open' });
+    const x = await Requirement.findOne({ _id: oid(req.params.id), status: 'open', city: { $in: (await getCatalog()).CITY_NAMES }, isSample: { $ne: true } });
     if (!x) throw new HttpError(404, 'This tuition is no longer open.');
     try {
       const a = await Application.create({ requirement: x._id, tutor: req.tutor._id, message });

@@ -4,16 +4,17 @@ import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import path from 'node:path';
-import multer from 'multer';
 import mongoose from 'mongoose';
 import { config } from './config.js';
 import authRoutes from './routes/auth.js';
 import tutorRoutes from './routes/tutors.js';
 import paymentRoutes from './routes/payments.js';
+import uploadRoutes from './routes/uploads.js';
 import requirementRoutes, { applications } from './routes/requirements.js';
 import demoRoutes from './routes/demos.js';
 import adminRoutes from './routes/admin.js';
-import { BOARDS, SUBJECTS, CLASSES, LEVEL_LABELS } from './constants.js';
+import { getContentSections, listContentSections, getCatalog } from './services/content.js';
+import { ah } from './utils/helpers.js';
 import { seoRoutes, frontendRoutes, INTERNAL_TOKEN } from './seo.js';
 
 export async function createApp() {
@@ -32,10 +33,22 @@ export async function createApp() {
   app.use('/uploads/public', express.static(path.join(config.uploadDir, 'public'), { maxAge: '7d' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, db: mongoose.connection.readyState === 1 }));
-  app.get('/api/meta', (_req, res) => res.json({ boards: BOARDS, subjects: SUBJECTS, classes: CLASSES, levels: LEVEL_LABELS }));
+  app.get('/api/content', ah(async (_req, res) => {
+    res.set('Cache-Control', 'no-cache').json({ sections: await listContentSections() });
+  }));
+  app.get('/api/content/sections', ah(async (req, res) => {
+    const keys = typeof req.query.keys === 'string' ? req.query.keys.split(',') : [];
+    const sections = await getContentSections(keys);
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate').json({ sections });
+  }));
+  app.get('/api/meta', ah(async (_req, res) => {
+    const { BOARDS, SUBJECTS, CLASSES, LEVEL_LABELS } = await getCatalog();
+    res.json({ boards: BOARDS, subjects: SUBJECTS, classes: CLASSES, levels: LEVEL_LABELS });
+  }));
   app.use('/api/auth', authRoutes);
   app.use('/api/tutors', tutorRoutes);
   app.use('/api/payments', paymentRoutes);
+  app.use('/api/uploads', uploadRoutes);
   app.use('/api/requirements', requirementRoutes);
   app.use('/api/applications', applications);
   app.use('/api/demos', demoRoutes);
@@ -50,10 +63,7 @@ export async function createApp() {
   app.use((err, _req, res, _next) => {
     let status = err.status || 500;
     let message = err.message || 'Something went wrong.';
-    if (err instanceof multer.MulterError) {
-      status = 400;
-      message = err.code === 'LIMIT_FILE_SIZE' ? 'File is too large. Maximum size is 5 MB.' : message;
-    } else if (err.name === 'ValidationError') {
+    if (err.name === 'ValidationError') {
       status = 400;
       message = Object.values(err.errors)[0]?.message || message;
     } else if (err.code === 11000) {

@@ -1,0 +1,15 @@
+[
+    {
+        "origin": ["http://localhost:5173", "https://your-domain.example"],
+        "method": ["PUT", "GET", "HEAD"],
+        "responseHeader": [
+            "Content-Type",
+            "Content-Length",
+            "ETag",
+            "x-goog-content-length-range",
+            "x-goog-if-generation-match",
+            "x-goog-meta-upload-id"
+        ],
+        "maxAgeSeconds": 3600
+    }
+]
